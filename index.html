@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Screen Chart Scanner</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --up: #00c853;
+      --down: #ff3d00;
+      --neutral: #f59e0b;
+      --btn: #238636;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 10px; font-size: 13px; }
+    .app {
+      max-width: 360px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    h2 { font-size: 15px; margin-bottom: 8px; color: #58a6ff; }
+    .upload-box {
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      background: #010409;
+      margin-bottom: 10px;
+    }
+    input[type="file"] { width: 100%; font-size: 12px; color: var(--muted); }
+    .preview-wrap {
+      margin-top: 8px;
+      display: none;
+      text-align: center;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 170px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .scan-btn {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      background: var(--btn);
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.8px;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .scan-btn:active { opacity: 0.85; }
+    .result-box {
+      background: #010409;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+    }
+    .pred { font-size: 20px; font-weight: 900; margin-bottom: 4px; }
+    .pred.up { color: var(--up); }
+    .pred.down { color: var(--down); }
+    .pred.neutral { color: var(--neutral); }
+    .detail { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .note {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h2>Chart Screen Scanner</h2>
+
+    <div class="upload-box">
+      <input type="file" id="imgInput" accept="image/*" />
+      <div class="preview-wrap" id="previewWrap">
+        <canvas id="canvas"></canvas>
+      </div>
+    </div>
+
+    <button class="scan-btn" onclick="scanChart()">SCAN</button>
+
+    <div class="result-box">
+      <div class="pred neutral" id="predText">READY TO SCAN</div>
+      <div class="detail" id="predDetail">Chart screenshot select karein aur SCAN dabayein.</div>
+    </div>
+
+    <div class="note">
+      Note: Yeh sirf screen image ke visual colors/candles ko analyze karta hai—future ki 100% guarantee nahi. Demo/practice ke liye use karein.
+    </div>
+  </div>
+
+  <script>
+    const imgInput = document.getElementById('imgInput');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    let loadedImg = null;
+
+    imgInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          loadedImg = img;
+          const maxW = 330;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = Math.floor(img.width * scale);
+          canvas.height = Math.floor(img.height * scale);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          document.getElementById('previewWrap').style.display = 'block';
+          document.getElementById('predText').textContent = 'IMAGE LOADED';
+          document.getElementById('predText').className = 'pred neutral';
+          document.getElementById('predDetail').textContent = 'Ab SCAN button dabayein.';
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function scanChart() {
+      const predEl = document.getElementById('predText');
+      const detEl = document.getElementById('predDetail');
+
+      if (!loadedImg) {
+        predEl.textContent = 'NO SCREENSHOT';
+        predEl.className = 'pred neutral';
+        detEl.textContent = 'Pehle apne chart ka screenshot chunein.';
+        return;
+      }
+
+      const w = canvas.width;
+      const h = canvas.height;
+      // Focus on central/right chart area (avoid outer UI bars)
+      const startX = Math.floor(w * 0.15);
+      const endX = Math.floor(w * 0.88);
+      const startY = Math.floor(h * 0.15);
+      const endY = Math.floor(h * 0.85);
+
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let greenHits = 0;
+      let redHits = 0;
+      let rightGreen = 0;
+      let rightRed = 0;
+      const midRightX = Math.floor(startX + (endX - startX) * 0.65);
+
+      for (let y = startY; y < endY; y += 2) {
+        for (let x = startX; x < endX; x += 2) {
+          const idx = (y * w + x) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+
+          // Detect green candle/line dominance
+          if (g > r + 28 && g > b + 20 && g > 75) {
+            greenHits++;
+            if (x >= midRightX) rightGreen++;
+          }
+          // Detect red candle/line dominance
+          if (r > g + 28 && r > b + 20 && r > 75) {
+            redHits++;
+            if (x >= midRightX) rightRed++;
+          }
+        }
+      }
+
+      const total = greenHits + redHits;
+      if (total === 0) {
+        predEl.textContent = 'UNCLEAR CHART';
+        predEl.className = 'pred neutral';
+        detEl.textContent = 'Screen mein clear green/red chart pixels nahi mile. Zoom karke dobara scan karein.';
+        return;
+      }
+
+      const greenRatio = (greenHits / total) * 100;
+      const rightBias = rightGreen - rightRed;
+
+      if (greenRatio >= 56 && rightBias >= 0) {
+        predEl.textContent = `LIKELY UP ↑ (${greenRatio.toFixed(0)}% Green)`;
+        predEl.className = 'pred up';
+        detEl.textContent = 'Chart ke right side aur overall area mein bullish (green) pressure zyada dikh raha hai.';
+      } else if (greenRatio <= 44 && rightBias <= 0) {
+        predEl.textContent = `LIKELY DOWN ↓ (${(100 - greenRatio).toFixed(0)}% Red)`;
+        predEl.className = 'pred down';
+        detEl.textContent = 'Chart ke right side aur overall area mein bearish (red) pressure zyada dikh raha hai.';
+      } else {
+        predEl.textContent = `MIXED / SIDEWAYS (${greenRatio.toFixed(0)}% G / ${(100 - greenRatio).toFixed(0)}% R)`;
+        predEl.className = 'pred neutral';
+        detEl.textContent = 'Dono taraf pressure barabar ke qareeb hai—clear breakout ya confirmation ka intezar karein.';
+      }
+    }
+  </script>
+</body>
+</html>
